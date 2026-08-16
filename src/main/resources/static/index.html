@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SentinelBank | Advanced Security Dashboard</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 0; }
+        body { background-color: #0f172a; color: #f8fafc; padding: 25px; display: flex; justify-content: center; }
+        .container { width: 100%; max-width: 1000px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .card { background: #1e293b; padding: 22px; border-radius: 12px; border: 1px solid #334155; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+        .full-width { grid-column: span 2; }
+        h2, h3 { color: #38bdf8; margin-bottom: 12px; font-weight: 600; }
+        .form-group { margin-bottom: 10px; }
+        label { display: block; font-size: 0.85rem; margin-bottom: 4px; color: #94a3b8; }
+        input { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; outline: none; }
+        button { width: 100%; padding: 10px; background: #0284c7; color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 6px; transition: 0.2s; }
+        button:hover { background: #0369a1; }
+        .btn-success { background: #10b981; } .btn-success:hover { background: #059669; }
+        .btn-pdf { background: #8b5cf6; margin-top: 10px; display: none; } .btn-pdf:hover { background: #7c3aed; }
+        .balance-display { font-size: 1.1rem; font-weight: bold; color: #34d399; margin-top: 10px; text-align: center; background: #0f172a; padding: 10px; border-radius: 6px; border: 1px dashed #334155; }
+        #responseBox { margin-top: 12px; padding: 10px; border-radius: 6px; display: none; text-align: center; font-weight: bold; font-size: 0.9rem; }
+        .success { background: #064e3b; color: #34d399; border: 1px solid #059669; }
+        .warning { background: #78350f; color: #fbbf24; border: 1px solid #d97706; }
+        .danger { background: #7f1d1d; color: #f87171; border: 1px solid #dc2626; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #334155; font-size: 0.85rem; }
+        th { color: #94a3b8; background: #0f172a; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+
+    <!-- 1. Balance Checker & Account Unfreeze Card -->
+    <div class="card">
+        <h3>💳 Balance & Admin Controls</h3>
+        <div class="form-group">
+            <label>Account Number</label>
+            <input type="text" id="checkAccNum" placeholder="e.g. ACC101">
+        </div>
+        <div style="display: flex; gap: 8px;">
+            <button onclick="checkBalance()">Check Balance</button>
+            <button class="btn-success" onclick="unfreezeAcc()">Unfreeze Account</button>
+        </div>
+        <div id="balanceResult" class="balance-display">Account Status / Balance</div>
+    </div>
+
+    <!-- 2. Transfer Money Card -->
+    <div class="card">
+        <h3>💸 Send Money</h3>
+        <form id="transferForm">
+            <div class="form-group">
+                <label>From Account</label>
+                <input type="text" id="fromAcc" placeholder="ACC101" required>
+            </div>
+            <div class="form-group">
+                <label>To Account</label>
+                <input type="text" id="toAcc" placeholder="ACC102" required>
+            </div>
+            <div class="form-group">
+                <label>Amount (₹)</label>
+                <input type="number" id="amount" placeholder="60000" required>
+            </div>
+            <div class="form-group">
+                <label>PIN (Required if > ₹50,000)</label>
+                <input type="password" id="pin" placeholder="Enter 4-digit PIN">
+            </div>
+            <button type="submit">Execute Transfer</button>
+        </form>
+        <div id="responseBox"></div>
+        <button id="downloadPdfBtn" class="btn-pdf" onclick="generateReceipt()">🖨️ Print / Save PDF Receipt</button>
+    </div>
+
+    <!-- 3. Security Fraud Logs Table -->
+    <div class="card full-width">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <h3 style="color: #f87171;">🚨 Sentinel Security Fraud Audit Logs</h3>
+            <button onclick="loadFraudLogs()" style="width: auto; padding: 6px 12px; font-size: 0.8rem; background: #334155;">🔄 Refresh Logs</button>
+        </div>
+        <table>
+            <thead>
+            <tr>
+                <th>Log ID</th>
+                <th>Account Flagged</th>
+                <th>Security Alert Reason</th>
+                <th>Flagged Timestamp</th>
+            </tr>
+            </thead>
+            <tbody id="fraudLogsTable">
+            <tr><td colspan="4" style="text-align:center; color:#64748b;">No security violations detected.</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+</div>
+
+<script>
+    let lastTxn = null;
+
+    // 1. Balance Check
+    async function checkBalance() {
+        const accNum = document.getElementById('checkAccNum').value;
+        if(!accNum) return alert('Enter Account Number!');
+        try {
+            const res = await fetch(`/api/balance/${accNum}`);
+            const data = await res.text();
+            document.getElementById('balanceResult').innerText = data;
+        } catch {
+            document.getElementById('balanceResult').innerText = "Error fetching balance!";
+        }
+    }
+
+    // 2. Unfreeze Account
+    async function unfreezeAcc() {
+        const accNum = document.getElementById('checkAccNum').value;
+        if(!accNum) return alert('Enter Account Number!');
+        try {
+            const res = await fetch(`/api/unfreeze/${accNum}`, { method: 'POST' });
+            const msg = await res.text();
+            alert(msg);
+            checkBalance();
+            loadFraudLogs();
+        } catch {
+            alert('Failed to unfreeze account!');
+        }
+    }
+
+    // 3. Process Transfer
+    document.getElementById('transferForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        const from = document.getElementById('fromAcc').value;
+        const to = document.getElementById('toAcc').value;
+        const amt = document.getElementById('amount').value;
+        const pin = document.getElementById('pin').value;
+        const box = document.getElementById('responseBox');
+        const pdfBtn = document.getElementById('downloadPdfBtn');
+
+        pdfBtn.style.display = 'none';
+
+        try {
+            const res = await fetch(`/api/transfer?fromAcc=${from}&toAcc=${to}&amount=${amt}&pin=${pin}`, { method: 'POST' });
+            const msg = await res.text();
+
+            box.style.display = 'block';
+            box.innerText = msg;
+
+            if (msg.includes('SUCCESS')) {
+                box.className = 'success';
+                pdfBtn.style.display = 'block';
+                lastTxn = { from, to, amt, time: new Date().toLocaleString() };
+            } else if (msg.includes('REQUIRES_PIN')) {
+                box.className = 'warning';
+            } else {
+                box.className = 'danger';
+                loadFraudLogs();
+            }
+        } catch {
+            box.style.display = 'block';
+            box.className = 'danger';
+            box.innerText = 'Server Error!';
+        }
+    });
+
+    // 4. Load Fraud Logs
+    async function loadFraudLogs() {
+        try {
+            const res = await fetch('/api/fraud-logs');
+            const logs = await res.json();
+            const tbody = document.getElementById('fraudLogsTable');
+            tbody.innerHTML = '';
+
+            if (logs.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:#64748b;">No security violations detected.</td></tr>';
+                return;
+            }
+
+            logs.reverse().forEach(log => {
+                const row = `<tr>
+                    <td>#${log.id}</td>
+                    <td style="font-weight:bold; color:#f87171;">${log.accountNumber}</td>
+                    <td>${log.reason}</td>
+                    <td>${new Date(log.flaggedAt).toLocaleString()}</td>
+                </tr>`;
+                tbody.innerHTML += row;
+            });
+        } catch (e) {
+            console.error(e);
+        }
+    }
+
+    // 5. Clean PDF Receipt Window Generator
+    function generateReceipt() {
+        if(!lastTxn) return;
+
+        const printWindow = window.open('', '_blank', 'width=600,height=600');
+        const receiptHtml = `
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <title>SentinelBank Receipt</title>
+                <style>
+                    body { font-family: Arial, sans-serif; padding: 30px; line-height: 1.6; color: #333; }
+                    .header { border-bottom: 2px solid #0284c7; padding-bottom: 10px; margin-bottom: 20px; }
+                    .header h2 { color: #0284c7; margin: 0; }
+                    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+                    td { padding: 10px; border-bottom: 1px solid #eee; }
+                    .status { color: #10b981; font-weight: bold; }
+                    .footer { margin-top: 30px; font-size: 12px; color: #888; text-align: center; }
+                    @media print { button { display: none; } }
+                </style>
+            </head>
+            <body>
+                <div class="header">
+                    <h2>🛡️ SentinelBank Receipt</h2>
+                    <small>Official Transaction Confirmation</small>
+                </div>
+                <table>
+                    <tr><td><strong>Txn Ref ID:</strong></td><td>TXN-${Math.floor(100000 + Math.random() * 900000)}</td></tr>
+                    <tr><td><strong>From Account:</strong></td><td>${lastTxn.from}</td></tr>
+                    <tr><td><strong>To Account:</strong></td><td>${lastTxn.to}</td></tr>
+                    <tr><td><strong>Amount Transferred:</strong></td><td>₹${lastTxn.amt}</td></tr>
+                    <tr><td><strong>Status:</strong></td><td class="status">COMPLETED (SUCCESS)</td></tr>
+                    <tr><td><strong>Timestamp:</strong></td><td>${lastTxn.time}</td></tr>
+                </table>
+                <br>
+                <button onclick="window.print()" style="padding: 10px 20px; background: #0284c7; color: white; border: none; border-radius: 5px; cursor: pointer;">Print / Save as PDF</button>
+                <div class="footer">Thank you for banking with SentinelBank. System secured by Real-Time Fraud Engine.</div>
+            </body>
+            </html>
+        `;
+
+        printWindow.document.write(receiptHtml);
+        printWindow.document.close();
+    }
+
+    loadFraudLogs();
+</script>
+
+</body>
+</html>
